@@ -157,6 +157,9 @@ body.pdf-acik{overflow:hidden}
 .kisi b{display:block;font-size:15px}
 .kisi small{display:block;color:var(--soluk);font-size:12.5px;margin-top:2px}
 .kisi .dugme{width:auto;flex:none}
+.kisi .kisi-bilgi{word-break:break-word}
+.kisi .kisi-bilgi a{color:inherit}
+.kisi .kisi-uyari{color:var(--eksik);font-weight:600}
 .gecikme{border-color:var(--eksik);background:var(--eksik-zemin);color:var(--eksik);margin-bottom:10px}
 .gecikme ul{list-style:none;margin:6px 0 0;padding:0}
 .gecikme li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid color-mix(in srgb,var(--eksik) 25%,transparent)}
@@ -397,7 +400,12 @@ async function loadTasks() {
 async function loadStaff() {
   if (!isAdmin()) { S.staff = null; S.people = null; return; }
   // Yönetici bütün kayıtlı personeli görür; onay bekleyenler ayrıca listelenir
-  try { S.people = await api('/rest/v1/profiles?select=id,full_name,business,role,approved&order=full_name.asc'); S.staff = S.people.filter(p => !p.approved); }
+  // Önce e-posta ve giriş bilgileriyle (admin_list_staff), olmazsa yalnızca profil bilgileriyle
+  try {
+    try { S.people = await api('/rest/v1/rpc/admin_list_staff', { method: 'POST', body: '{}' }); }
+    catch (e) { S.people = await api('/rest/v1/profiles?select=id,full_name,business,role,approved&order=full_name.asc'); }
+    S.staff = S.people.filter(p => !p.approved);
+  }
   catch (e) { S.staff = null; S.people = null; }
 }
 // Yerleşik listeler + veritabanındaki düzenlemeler. Tablo yoksa yalnızca yerleşik listeler kullanılır.
@@ -1286,7 +1294,8 @@ function peopleHtml() {
     if (!ps.length) return;
     h += `<h3 class="kisi-isletme ${bizClass(b)}">${esc(b || 'İşletme yok')} <span>${ps.length} kişi</span></h3><div class="kutu kisi-liste">`;
     h += ps.map(p => { const l = last.get(p.id), n = cnt.get(p.id) || 0;
-      return `<div class="kisi"><div><b>${esc(p.full_name || '(adsız)')}</b><small>${esc(roleName(p.role))}${l ? ` · son liste ${fmt(l)}` : ' · henüz liste göndermedi'}${n ? ` · 30 günde ${n}` : ''}</small></div>${p.approved ? '<span class="etiket tamam">Aktif</span>' : `<button class="dugme yesil kucuk" data-a="staff-ok" data-id="${esc(p.id)}">Onayla</button>`}</div>`; }).join('');
+      const info = [p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '', p.created_at ? 'Kayıt: ' + trDate(dayKey(new Date(p.created_at))) : '', p.created_at !== undefined ? (p.last_sign_in_at ? 'Son giriş: ' + fmt(p.last_sign_in_at) : 'Hiç giriş yapmadı') : ''].filter(Boolean).join(' · ');
+      return `<div class="kisi"><div><b>${esc(p.full_name || '(adsız)')}</b><small>${esc(roleName(p.role))}${l ? ` · son liste ${fmt(l)}` : ' · henüz liste göndermedi'}${n ? ` · 30 günde ${n}` : ''}</small>${info ? `<small class="kisi-bilgi">${info}</small>` : ''}${p.email && !p.email_confirmed_at ? '<small class="kisi-uyari">E-postasını doğrulamadı</small>' : ''}</div>${p.approved ? '<span class="etiket tamam">Aktif</span>' : `<button class="dugme yesil kucuk" data-a="staff-ok" data-id="${esc(p.id)}">Onayla</button>`}</div>`; }).join('');
     h += '</div>';
   });
   return h;

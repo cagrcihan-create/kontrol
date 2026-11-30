@@ -157,6 +157,8 @@ body.pdf-acik{overflow:hidden}
 .kisi b{display:block;font-size:15px}
 .kisi small{display:block;color:var(--soluk);font-size:12.5px;margin-top:2px}
 .kisi .dugme{width:auto;flex:none}
+.davet-link{font-size:14px;background:var(--zemin);border:1px solid var(--cizgi);border-radius:10px;padding:10px 12px;word-break:break-all;margin:0 0 4px;user-select:all;-webkit-user-select:all}
+.davet .dugmeler a.dugme{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .kapat-x{flex:none;width:32px;height:32px;min-height:0;padding:0;margin:-4px -6px 0 2px;border:0;border-radius:16px;background:transparent;color:var(--soluk);font-size:17px;line-height:1;cursor:pointer}
 .kapat-x:active{background:var(--cizgi)}
 .kisi-sag{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
@@ -285,7 +287,7 @@ const SESSION_KEY = 'kontrol_oturum';
 const S = {
   session: null, refresh: null, user: null, pending: null,
   builtin: [], templates: null, templatesError: '', allDefs: [], defs: [], edit: null, records: [], tasks: [], tasksError: '', staff: null,
-  authView: 'login', tab: 'lists', view: 'tabs', form: null, detailId: null,
+  authView: (() => { try { return new URLSearchParams(location.search).has('kayit') ? 'signup' : 'login'; } catch (e) { return 'login'; } })(), tab: 'lists', view: 'tabs', form: null, detailId: null,
   taskFilter: 'active', taskBiz: 'all', showOld: false, showDismissed: false, lastLoad: 0,
   rep: { kind: 'week', idx: 0, models: {}, loading: null, err: '' },
 };
@@ -684,7 +686,25 @@ function viewLists() {
     });
   });
   if (isAdmin()) h += `<button class="dugme ikincil tam" data-a="editor" style="margin-top:8px">Checklistleri düzenle</button>`;
-  return h + installCard();
+  return h + inviteCard() + installCard();
+}
+// Yeni personel için kayıt linki: açan kişi doğrudan "Yeni hesap" ekranına gelir
+const signupUrl = () => location.origin + location.pathname + '?kayit=1';
+const inviteText = () => 'Carlo Burger & Bi Hatıra kontrol uygulamasına kayıt ol:\n' + signupUrl() + '\n\n1) Ad soyad, e-posta, şifre ve işletmeni gir.\n2) E-postana gelen doğrulama bağlantısına tıkla.\n3) Yönetici onayladıktan sonra giriş yap.';
+function inviteCard() {
+  if (!canReview()) return '';
+  return `<div class="kutu davet" style="margin-top:20px"><h3>Yeni personeli davet et</h3><p class="soluk" style="margin:4px 0 8px">Bu linki açan kişi doğrudan kayıt ekranına gelir. Kaydolanlar, sen Onaylar sekmesinden onaylayınca giriş yapabilir.</p><p class="davet-link">${esc(signupUrl())}</p><div class="dugmeler"><button class="dugme" data-a="invite-share">Paylaş</button><a class="dugme yesil" href="https://wa.me/?text=${encodeURIComponent(inviteText())}" target="_blank" rel="noopener">WhatsApp</a><button class="dugme ikincil" data-a="invite-copy">Kopyala</button></div></div>`;
+}
+async function copyInvite() {
+  try { await navigator.clipboard.writeText(inviteText()); toast('Kayıt linki kopyalandı.'); }
+  catch (e) { toast('Kopyalanamadı. Linki basılı tutup kopyala: ' + signupUrl(), true); }
+}
+async function shareInvite() {
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Kontrol uygulamasına kayıt', text: inviteText() }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  copyInvite();
 }
 function installCard() {
   const standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
@@ -1470,7 +1490,7 @@ const ACTIONS = {
   export: exportExcel, pdf: d => recordPdf(d.id), 'pdf-range': rangePdf, 'rep-pdf': reportPdf,
   'rep-kind': d => { S.rep.kind = d.v; S.rep.idx = 0; render(); }, 'rep-retry': () => { S.rep.err = ''; render(); },
   'rep-prev': () => { S.rep.idx++; render(); }, 'rep-next': () => { S.rep.idx = Math.max(0, S.rep.idx - 1); render(); },
-  'hide-install': () => { try { localStorage.setItem('kontrol_anaekran', '1'); } catch (e) { /* yok say */ } render(); }, copy: d => copyReport(d.id), 'toggle-old': () => { S.showOld = !S.showOld; render(); },
+  'invite-share': shareInvite, 'invite-copy': copyInvite, 'hide-install': () => { try { localStorage.setItem('kontrol_anaekran', '1'); } catch (e) { /* yok say */ } render(); }, copy: d => copyReport(d.id), 'toggle-old': () => { S.showOld = !S.showOld; render(); },
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;

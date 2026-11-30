@@ -29,6 +29,7 @@ checklist doldurur, eksikler "eksik iş" olur, müdür onaylar; yönetici rapor 
 | `TEKRAR_YAP.sql` | `send_back_items` RPC'si (Supabase'e uygulandı) |
 | `TOPLU_ONAY.sql` | `review_missing_task` yöneticiye açıldı + `approve_missing_tasks` toplu onay (uygulandı) |
 | `PERSONEL_BILGI.sql` | `admin_list_staff` RPC'si: yönetici personeli e-posta, kayıt tarihi ve son girişle görür (uygulandı) |
+| `SIFRE_EPOSTA.sql` | `admin_update_login` RPC'si: yönetici personelin e-postasını ve şifresini değiştirir; başka yöneticiyi değiştiremez (uygulandı) |
 | `SON_SAAT.sql` | `checklist_templates.deadline` sütunu — **henüz uygulanmadı** (aşağıya bak) |
 
 E-posta bildirimi kapalı (26.11.2026): checklist gönderilince mail gitmez, `send-checklist-email` fonksiyonu çağrılmaz. Benim isteğimle kapattık; geri açma.

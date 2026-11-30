@@ -157,6 +157,7 @@ body.pdf-acik{overflow:hidden}
 .kisi b{display:block;font-size:15px}
 .kisi small{display:block;color:var(--soluk);font-size:12.5px;margin-top:2px}
 .kisi .dugme{width:auto;flex:none}
+.kisi-sag{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
 .kisi .kisi-bilgi{word-break:break-word}
 .kisi .kisi-bilgi a{color:inherit}
 .kisi .kisi-uyari{color:var(--eksik);font-weight:600}
@@ -1283,6 +1284,36 @@ function recordRow(r, withActions) {
   const missing = Object.values(r.answers).filter(v => v.value === 'Eksik').length;
   return `<div class="is ${bizClass(r.business)}"><div class="ust-satir"><h3>${esc(r.title)}</h3>${statusTag(r.status)}</div><p class="soluk">${esc(r.person)}, ${esc(r.business)}, ${fmt(r.time)}</p><p class="soluk">${missing ? `<b style="color:var(--eksik)">${missing} eksik</b>` : 'Eksik yok'}</p><div class="dugmeler"><button class="dugme ikincil" data-a="detail" data-id="${esc(r.id)}">Detay</button>${canPdf(r) ? `<button class="dugme ikincil" data-a="pdf" data-id="${esc(r.id)}">PDF</button>` : ''}${withActions && canApproveRecord(r) ? `<button class="dugme yesil" data-a="rec-ok" data-id="${esc(r.id)}">Onayla</button><button class="dugme kirmizi" data-a="rec-no" data-id="${esc(r.id)}">Tekrar yap</button>` : ''}</div></div>`;
 }
+// Yönetici personelin e-postasını ve şifresini değiştirebilir (şifre görülemez, yalnızca yenisi konur)
+const canEditLogin = p => isAdmin() && p.email !== undefined && (!['admin', 'yonetici'].includes(p.role) || p.id === S.user.id);
+function editLoginAsk(p) {
+  return new Promise(resolve => {
+    const sh = $('sheet');
+    sh.innerHTML = `<div class="pencere" role="dialog" aria-modal="true"><h2>${esc(p.full_name || 'Personel')}</h2><p class="soluk">Şifreler kimseye görünmez; buradan yalnızca yeni şifre konur. Değiştirmeyeceğin alanı olduğu gibi bırak.</p><label for="ed-mail">E-posta</label><input id="ed-mail" type="email" autocomplete="off" autocapitalize="none" value="${esc(p.email || '')}"><label for="ed-pw">Yeni şifre (en az 6 karakter)</label><input id="ed-pw" type="text" autocomplete="off" autocapitalize="none" placeholder="Değiştirmeyeceksen boş bırak"><p class="soluk" style="margin-top:6px">Yeni şifreyi personele kendin ilet.</p><div class="dugmeler"><button class="dugme ikincil" data-s="no">Vazgeç</button><button class="dugme" data-s="yes">Kaydet</button></div></div>`;
+    sh.hidden = false;
+    const done = v => { sh.hidden = true; sh.innerHTML = ''; sh.onclick = null; resolve(v); };
+    sh.onclick = e => {
+      if (e.target === sh) return done(null);
+      const b = e.target.closest('[data-s]'); if (!b) return;
+      if (b.dataset.s === 'no') return done(null);
+      const mail = $('ed-mail').value.trim().toLowerCase(), pw = $('ed-pw').value;
+      const mailChanged = mail && mail !== String(p.email || '').toLowerCase();
+      if (!mailChanged && !pw) return toast('Değişiklik yok.', true);
+      if (pw && pw.length < 6) return toast('Şifre en az 6 karakter olmalı.', true);
+      if (mailChanged && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return toast('Geçerli bir e-posta yaz.', true);
+      done({ mail: mailChanged ? mail : null, pw: pw || null });
+    };
+  });
+}
+async function editLogin(id) {
+  const p = (S.people || []).find(x => x.id === id); if (!p || !canEditLogin(p)) return;
+  const o = await editLoginAsk(p); if (!o) return;
+  try {
+    await api('/rest/v1/rpc/admin_update_login', { method: 'POST', body: JSON.stringify({ target: id, new_email: o.mail, new_password: o.pw }) });
+    await loadStaff(); render();
+    toast([o.mail ? 'E-posta değişti' : '', o.pw ? 'yeni şifre kaydedildi' : ''].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) + '.');
+  } catch (e) { toast(/admin_update_login|404/i.test(e.message) ? 'Kaydedilemedi: önce SIFRE_EPOSTA.sql Supabase’de çalıştırılmalı.' : 'Kaydedilemedi: ' + e.message, true); }
+}
 function peopleHtml() {
   if (!S.people) return '';
   const last = new Map(), cnt = new Map(), since = Date.now() - 30 * 864e5;
@@ -1295,7 +1326,7 @@ function peopleHtml() {
     h += `<h3 class="kisi-isletme ${bizClass(b)}">${esc(b || 'İşletme yok')} <span>${ps.length} kişi</span></h3><div class="kutu kisi-liste">`;
     h += ps.map(p => { const l = last.get(p.id), n = cnt.get(p.id) || 0;
       const info = [p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '', p.created_at ? 'Kayıt: ' + trDate(dayKey(new Date(p.created_at))) : '', p.created_at !== undefined ? (p.last_sign_in_at ? 'Son giriş: ' + fmt(p.last_sign_in_at) : 'Hiç giriş yapmadı') : ''].filter(Boolean).join(' · ');
-      return `<div class="kisi"><div><b>${esc(p.full_name || '(adsız)')}</b><small>${esc(roleName(p.role))}${l ? ` · son liste ${fmt(l)}` : ' · henüz liste göndermedi'}${n ? ` · 30 günde ${n}` : ''}</small>${info ? `<small class="kisi-bilgi">${info}</small>` : ''}${p.email && !p.email_confirmed_at ? '<small class="kisi-uyari">E-postasını doğrulamadı</small>' : ''}</div>${p.approved ? '<span class="etiket tamam">Aktif</span>' : `<button class="dugme yesil kucuk" data-a="staff-ok" data-id="${esc(p.id)}">Onayla</button>`}</div>`; }).join('');
+      return `<div class="kisi"><div><b>${esc(p.full_name || '(adsız)')}</b><small>${esc(roleName(p.role))}${l ? ` · son liste ${fmt(l)}` : ' · henüz liste göndermedi'}${n ? ` · 30 günde ${n}` : ''}</small>${info ? `<small class="kisi-bilgi">${info}</small>` : ''}${p.email && !p.email_confirmed_at ? '<small class="kisi-uyari">E-postasını doğrulamadı</small>' : ''}</div><div class="kisi-sag">${p.approved ? '<span class="etiket tamam">Aktif</span>' : `<button class="dugme yesil kucuk" data-a="staff-ok" data-id="${esc(p.id)}">Onayla</button>`}${canEditLogin(p) ? `<button class="dugme ikincil kucuk" data-a="staff-edit" data-id="${esc(p.id)}">Düzenle</button>` : ''}</div></div>`; }).join('');
     h += '</div>';
   });
   return h;
@@ -1401,7 +1432,7 @@ const ACTIONS = {
   start: d => startForm(d.k), ans: d => setAnswer(d.k, d.v), go: d => formGo(+d.n),
   'form-next': formNext, 'form-back': formBack, 'approve-section': approveSection, 'stock-none': stockNone, leave: leaveForm, submit: submitForm,
   'task-filter': d => { S.taskFilter = d.v; render(); }, 'task-biz': d => { S.taskBiz = d.v; render(); },
-  'task-done': d => completeTask(d.id), 'task-ok': d => reviewTask(d.id, true), 'task-bulk': bulkApprove, 'task-no': d => reviewTask(d.id, false),
+  'task-done': d => completeTask(d.id), 'task-ok': d => reviewTask(d.id, true), 'task-bulk': bulkApprove, 'staff-edit': d => editLogin(d.id), 'task-no': d => reviewTask(d.id, false),
   'rec-ok': d => reviewRecord(d.id, 'Onaylandı'), 'rec-no': d => openRedo(d.id), 'redo-send': sendRedo, 'redo-cancel': () => { S.redo = null; S.view = 'tabs'; render(); },
   'staff-ok': d => approveStaff(d.id), detail: d => { S.detailId = d.id; S.view = 'detail'; render(); window.scrollTo(0, 0); },
   back: () => { S.view = 'tabs'; render(); },

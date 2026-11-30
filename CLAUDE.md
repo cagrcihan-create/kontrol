@@ -66,6 +66,7 @@ pdfmake 0.2.23 (PDF üretimi), pdfjs-dist 4.10.38 legacy (uygulama içi PDF gör
 - RPC'ler: `review_record`, `send_back_items` (müdür seçili maddeleri tekrar yaptırır), `complete_missing_task`
   (yalnızca personel), `review_missing_task` (müdür ve yönetici), `approve_missing_tasks` (toplu onay; yalnızca `pending_approval` işler).
 - Eksik işler uygulamada gizlenir, **silinmez**: onaylananlar 48 saat sonra; onaylanmamış bir işte 2 gündür hareket yoksa (açılma/tamamlanma/geri gönderme) o da. Veritabanında ve raporlarda durur.
+- Onaylanan eksik işler ✕ / "Hepsini listeden kaldır" ile kaldırılabilir: yalnızca o telefonda gizlenir (`localStorage.kontrol_kaldirilan_isler`), veritabanına dokunulmaz.
 - RLS: personel yalnızca **kendi** kayıtlarını görür. Bu yüzden "gecikti" uyarıları ve raporlar yalnızca müdür/yönetici içindir.
 
 ### Önemli tuzak: şablon kopyaları

@@ -157,6 +157,8 @@ body.pdf-acik{overflow:hidden}
 .kisi b{display:block;font-size:15px}
 .kisi small{display:block;color:var(--soluk);font-size:12.5px;margin-top:2px}
 .kisi .dugme{width:auto;flex:none}
+.kapat-x{flex:none;width:32px;height:32px;min-height:0;padding:0;margin:-4px -6px 0 2px;border:0;border-radius:16px;background:transparent;color:var(--soluk);font-size:17px;line-height:1;cursor:pointer}
+.kapat-x:active{background:var(--cizgi)}
 .kisi-sag{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
 .kisi .kisi-bilgi{word-break:break-word}
 .kisi .kisi-bilgi a{color:inherit}
@@ -284,7 +286,7 @@ const S = {
   session: null, refresh: null, user: null, pending: null,
   builtin: [], templates: null, templatesError: '', allDefs: [], defs: [], edit: null, records: [], tasks: [], tasksError: '', staff: null,
   authView: 'login', tab: 'lists', view: 'tabs', form: null, detailId: null,
-  taskFilter: 'active', taskBiz: 'all', showOld: false, lastLoad: 0,
+  taskFilter: 'active', taskBiz: 'all', showOld: false, showDismissed: false, lastLoad: 0,
   rep: { kind: 'week', idx: 0, models: {}, loading: null, err: '' },
 };
 
@@ -1253,7 +1255,27 @@ function taskCard(t) {
   let b = '';
   if (isStaff() && ['open', 'rejected'].includes(t.status)) b += `<button class="dugme yesil" data-a="task-done" data-id="${esc(t.id)}">Tamamladım</button>`;
   if (canReview() && t.status === 'pending_approval') b += `<button class="dugme yesil" data-a="task-ok" data-id="${esc(t.id)}">Onayla</button><button class="dugme kirmizi" data-a="task-no" data-id="${esc(t.id)}">Tekrar yap</button>`;
-  return `<div class="is ${bizClass(t.business)} ${rejected ? 'olmadi' : ''}"><div class="ust-satir"><h3>${esc(t.item_label)}</h3><span class="etiket ${label[1]}">${esc(label[0])}</span></div><p class="soluk">${esc(t.business || '')}${t.checklist_title ? ', ' + esc(t.checklist_title) : ''}${t.reporter_name ? '. Bildiren: ' + esc(t.reporter_name) : ''}</p>${t.initial_note ? `<p class="not">${esc(t.initial_note)}</p>` : ''}${t.manager_note ? `<p class="not"><b>Müdür notu:</b> ${esc(t.manager_note)}</p>` : ''}${t.completed_at ? `<p class="soluk">Tamamlayan: ${esc(t.completed_by_name || '')}, ${fmt(t.completed_at)}</p>` : ''}${t.approved_at ? `<p class="soluk">Onaylayan: ${esc(t.approved_by_name || '')}, ${fmt(t.approved_at)}</p>` : ''}${t.reviewed_at && !t.approved_at ? `<p class="soluk">Son müdür kontrolü: ${fmt(t.reviewed_at)}</p>` : ''}${b ? `<div class="dugmeler">${b}</div>` : ''}</div>`;
+  return `<div class="is ${bizClass(t.business)} ${rejected ? 'olmadi' : ''}"><div class="ust-satir"><h3>${esc(t.item_label)}</h3><span class="etiket ${label[1]}">${esc(label[0])}</span>${t.status === 'approved' && !isDismissed(t.id) ? `<button class="kapat-x" data-a="task-dismiss" data-id="${esc(t.id)}" aria-label="Listeden kaldır" title="Listeden kaldır">✕</button>` : ''}</div><p class="soluk">${esc(t.business || '')}${t.checklist_title ? ', ' + esc(t.checklist_title) : ''}${t.reporter_name ? '. Bildiren: ' + esc(t.reporter_name) : ''}</p>${t.initial_note ? `<p class="not">${esc(t.initial_note)}</p>` : ''}${t.manager_note ? `<p class="not"><b>Müdür notu:</b> ${esc(t.manager_note)}</p>` : ''}${t.completed_at ? `<p class="soluk">Tamamlayan: ${esc(t.completed_by_name || '')}, ${fmt(t.completed_at)}</p>` : ''}${t.approved_at ? `<p class="soluk">Onaylayan: ${esc(t.approved_by_name || '')}, ${fmt(t.approved_at)}</p>` : ''}${t.reviewed_at && !t.approved_at ? `<p class="soluk">Son müdür kontrolü: ${fmt(t.reviewed_at)}</p>` : ''}${b ? `<div class="dugmeler">${b}</div>` : ''}</div>`;
+}
+// Onaylanan eksik işleri listeden kaldırma: yalnızca bu telefonda gizler, veritabanından silmez
+const DISMISS_KEY = 'kontrol_kaldirilan_isler';
+let dismissed = null;
+function dismissedSet() {
+  if (!dismissed) { try { dismissed = new Set(JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]')); } catch (e) { dismissed = new Set(); } }
+  return dismissed;
+}
+const isDismissed = id => dismissedSet().has(id);
+function saveDismissed() {
+  // Artık listede olmayan (çok eski) kimlikleri at, saklanan liste büyümesin
+  const ids = new Set(S.tasks.map(t => t.id)); const keep = S.tasks.length ? [...dismissedSet()].filter(id => ids.has(id)) : [...dismissedSet()];
+  try { localStorage.setItem(DISMISS_KEY, JSON.stringify(keep)); } catch (e) { /* depolama yoksa yalnızca bu oturumda gizli kalır */ }
+}
+function dismissTask(id) { dismissedSet().add(id); saveDismissed(); render(); }
+async function dismissAllApproved() {
+  const ids = S.tasks.filter(t => t.status === 'approved' && (S.taskBiz === 'all' || t.business === S.taskBiz) && !isDismissed(t.id)).map(t => t.id);
+  if (!ids.length) return;
+  if (!await ask({ title: ids.length + ' onaylı iş listeden kaldırılsın mı?', text: 'Silinmezler; yalnızca bu telefonda listeden kalkarlar. “Kaldırılanları göster” ile geri görebilirsin.', ok: 'Kaldır' })) return;
+  ids.forEach(id => dismissedSet().add(id)); saveDismissed(); render();
 }
 function bulkHtml(list) {
   if (!canReview()) return '';
@@ -1273,11 +1295,16 @@ async function bulkApprove() {
 function viewTasks() {
   if (S.tasksError) return `<div class="kutu"><p>Eksik işler yüklenemedi: ${esc(S.tasksError)}</p><div class="dugmeler"><button class="dugme" data-a="refresh">Tekrar dene</button></div></div>`;
   const base = (S.taskFilter === 'approved' ? S.tasks : visibleTasks()).filter(t => S.taskBiz === 'all' || t.business === S.taskBiz);
-  const list = base.filter(t => (S.taskFilter === 'active' ? t.status !== 'approved' : t.status === S.taskFilter));
+  let list = base.filter(t => (S.taskFilter === 'active' ? t.status !== 'approved' : t.status === S.taskFilter));
+  // Onaylananlar: ✕ ile kaldırılanlar bu telefonda gizlenir (silinmez)
+  let gone = 0;
+  if (S.taskFilter === 'approved') { gone = list.filter(t => isDismissed(t.id)).length; if (!S.showDismissed) list = list.filter(t => !isDismissed(t.id)); list.sort((a, b) => String(b.approved_at || '').localeCompare(String(a.approved_at || ''))); }
   const order = { rejected: 0, open: 1, pending_approval: 2, approved: 3 };
-  list.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+  if (S.taskFilter !== 'approved') list.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
   return `<div class="cipler">${[['active', 'Yapılacaklar'], ['pending_approval', 'Onay bekleyen'], ['approved', 'Onaylanan']].map(([k, v]) => chip(k, v, S.taskFilter, 'task-filter')).join('')}</div><div class="cipler">${[['all', 'İki işletme'], ...BUSINESSES.map(b => [b, b])].map(([k, v]) => chip(k, v, S.taskBiz, 'task-biz')).join('')}</div>` +
-    bulkHtml(list) + (list.length ? list.map(taskCard).join('') : `<p class="bos">${S.taskFilter === 'active' ? 'Yapılacak eksik iş yok.' : 'Bu filtrede iş yok.'}</p>`);
+    bulkHtml(list) + (S.taskFilter === 'approved' && list.some(t => !isDismissed(t.id)) ? `<button class="dugme ikincil tam" data-a="task-dismiss-all" style="margin-bottom:12px">Hepsini listeden kaldır (${list.filter(t => !isDismissed(t.id)).length})</button>` : '') +
+    (list.length ? list.map(taskCard).join('') : `<p class="bos">${S.taskFilter === 'active' ? 'Yapılacak eksik iş yok.' : S.taskFilter === 'approved' && gone ? 'Onaylanan işlerin hepsini listeden kaldırdın.' : 'Bu filtrede iş yok.'}</p>`) +
+    (gone ? `<button class="dugme ikincil tam" data-a="task-show-dismissed" style="margin-top:4px">${S.showDismissed ? 'Kaldırılanları gizle' : `Kaldırılanları göster (${gone})`}</button>` : '');
 }
 
 function recordRow(r, withActions) {
@@ -1432,7 +1459,7 @@ const ACTIONS = {
   start: d => startForm(d.k), ans: d => setAnswer(d.k, d.v), go: d => formGo(+d.n),
   'form-next': formNext, 'form-back': formBack, 'approve-section': approveSection, 'stock-none': stockNone, leave: leaveForm, submit: submitForm,
   'task-filter': d => { S.taskFilter = d.v; render(); }, 'task-biz': d => { S.taskBiz = d.v; render(); },
-  'task-done': d => completeTask(d.id), 'task-ok': d => reviewTask(d.id, true), 'task-bulk': bulkApprove, 'staff-edit': d => editLogin(d.id), 'task-no': d => reviewTask(d.id, false),
+  'task-done': d => completeTask(d.id), 'task-ok': d => reviewTask(d.id, true), 'task-bulk': bulkApprove, 'task-dismiss': d => dismissTask(d.id), 'task-dismiss-all': dismissAllApproved, 'task-show-dismissed': () => { S.showDismissed = !S.showDismissed; render(); }, 'staff-edit': d => editLogin(d.id), 'task-no': d => reviewTask(d.id, false),
   'rec-ok': d => reviewRecord(d.id, 'Onaylandı'), 'rec-no': d => openRedo(d.id), 'redo-send': sendRedo, 'redo-cancel': () => { S.redo = null; S.view = 'tabs'; render(); },
   'staff-ok': d => approveStaff(d.id), detail: d => { S.detailId = d.id; S.view = 'detail'; render(); window.scrollTo(0, 0); },
   back: () => { S.view = 'tabs'; render(); },

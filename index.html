@@ -288,7 +288,7 @@ const S = {
   session: null, refresh: null, user: null, pending: null,
   builtin: [], templates: null, templatesError: '', allDefs: [], defs: [], edit: null, records: [], tasks: [], tasksError: '', staff: null,
   authView: (() => { try { return new URLSearchParams(location.search).has('kayit') ? 'signup' : 'login'; } catch (e) { return 'login'; } })(), tab: 'lists', view: 'tabs', form: null, detailId: null,
-  taskFilter: 'active', taskBiz: 'all', showOld: false, showDismissed: false, lastLoad: 0,
+  taskFilter: 'active', taskBiz: 'all', showOld: false, showDismissed: false, showRemoved: false, lastLoad: 0,
   rep: { kind: 'week', idx: 0, models: {}, loading: null, err: '' },
 };
 
@@ -409,7 +409,9 @@ async function loadStaff() {
   try {
     try { S.people = await api('/rest/v1/rpc/admin_list_staff', { method: 'POST', body: '{}' }); }
     catch (e) { S.people = await api('/rest/v1/profiles?select=id,full_name,business,role,approved&order=full_name.asc'); }
-    S.staff = S.people.filter(p => !p.approved);
+    // Kaldırılan kullanıcılar (profiles.removed) listede ayrı tutulur
+    try { const rm = await api('/rest/v1/profiles?select=id,removed&removed=eq.true'); const ids = new Set(rm.map(x => x.id)); S.people.forEach(p => { p.removed = ids.has(p.id); }); } catch (e) { /* sütun yoksa kimse kaldırılmamış sayılır */ }
+    S.staff = S.people.filter(p => !p.approved && !p.removed);
   }
   catch (e) { S.staff = null; S.people = null; }
 }
@@ -441,7 +443,7 @@ async function login() {
     const a = await api('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) }, false);
     S.session = a.access_token; S.refresh = a.refresh_token; saveSession();
     await loadProfile(); S.tab = 'lists'; S.view = 'tabs'; render();
-  } catch (e) { toast('Giriş yapılamadı: ' + e.message, true); }
+  } catch (e) { toast(/banned/i.test(e.message) ? 'Hesabın kaldırılmış. Yöneticine başvur.' : 'Giriş yapılamadı: ' + e.message, true); }
 }
 async function signup() {
   const full_name = $('fullname').value.trim(), email = $('email').value.trim(), password = $('password').value, business = $('business').value;
@@ -1332,6 +1334,16 @@ function recordRow(r, withActions) {
   return `<div class="is ${bizClass(r.business)}"><div class="ust-satir"><h3>${esc(r.title)}</h3>${statusTag(r.status)}</div><p class="soluk">${esc(r.person)}, ${esc(r.business)}, ${fmt(r.time)}</p><p class="soluk">${missing ? `<b style="color:var(--eksik)">${missing} eksik</b>` : 'Eksik yok'}</p><div class="dugmeler"><button class="dugme ikincil" data-a="detail" data-id="${esc(r.id)}">Detay</button>${canPdf(r) ? `<button class="dugme ikincil" data-a="pdf" data-id="${esc(r.id)}">PDF</button>` : ''}${withActions && canApproveRecord(r) ? `<button class="dugme yesil" data-a="rec-ok" data-id="${esc(r.id)}">Onayla</button><button class="dugme kirmizi" data-a="rec-no" data-id="${esc(r.id)}">Tekrar yap</button>` : ''}</div></div>`;
 }
 // Yönetici personelin e-postasını ve şifresini değiştirebilir (şifre görülemez, yalnızca yenisi konur)
+const canRemove = p => isAdmin() && p.id !== S.user.id && !['admin', 'yonetici'].includes(p.role);
+async function setRemoved(id, remove) {
+  const p = (S.people || []).find(x => x.id === id); if (!p || !canRemove(p)) return;
+  const ok = remove
+    ? await ask({ title: (p.full_name || 'Bu kişi') + ' kaldırılsın mı?', text: 'Uygulamaya giremez ve listeden kalkar. Geçmiş checklistleri ve eksik işleri silinmez. İstersen sonra “Geri al” ile geri getirebilirsin.', ok: 'Kaldır', danger: true })
+    : await ask({ title: (p.full_name || 'Bu kişi') + ' geri alınsın mı?', text: 'Onay bekleyen personel olarak döner; “Hesabı onayla” deyince tekrar giriş yapabilir.', ok: 'Geri al' });
+  if (!ok) return;
+  try { await api('/rest/v1/rpc/admin_set_removed', { method: 'POST', body: JSON.stringify({ target: id, remove }) }); await loadStaff(); render(); toast(remove ? (p.full_name || 'Kişi') + ' kaldırıldı.' : (p.full_name || 'Kişi') + ' geri alındı; onaylaman bekleniyor.'); }
+  catch (e) { toast(/admin_set_removed|404/i.test(e.message) ? 'Yapılamadı: önce PERSONEL_KALDIR.sql Supabase’de çalıştırılmalı.' : 'Yapılamadı: ' + e.message, true); }
+}
 const canEditLogin = p => isAdmin() && p.email !== undefined && (!['admin', 'yonetici'].includes(p.role) || p.id === S.user.id);
 function editLoginAsk(p) {
   return new Promise(resolve => {
@@ -1361,21 +1373,29 @@ async function editLogin(id) {
     toast([o.mail ? 'E-posta değişti' : '', o.pw ? 'yeni şifre kaydedildi' : ''].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) + '.');
   } catch (e) { toast(/admin_update_login|404/i.test(e.message) ? 'Kaydedilemedi: önce SIFRE_EPOSTA.sql Supabase’de çalıştırılmalı.' : 'Kaydedilemedi: ' + e.message, true); }
 }
+function removedHtml(removed) {
+  if (!removed.length) return '';
+  let h = `<button class="dugme ikincil tam" data-a="staff-show-removed" style="margin-top:12px">${S.showRemoved ? 'Kaldırılanları gizle' : `Kaldırılan kullanıcılar (${removed.length})`}</button>`;
+  if (S.showRemoved) h += `<div class="kutu kisi-liste" style="margin-top:8px">${removed.map(p => `<div class="kisi"><div><b>${esc(p.full_name || '(adsız)')}</b><small>${esc(p.business || '')}, ${esc(roleName(p.role))}${p.email ? ' · ' + esc(p.email) : ''}</small><small class="kisi-uyari">Kaldırıldı, giriş yapamaz</small></div>${canRemove(p) ? `<button class="dugme ikincil kucuk" data-a="staff-restore" data-id="${esc(p.id)}">Geri al</button>` : ''}</div>`).join('')}</div>`;
+  return h;
+}
 function peopleHtml() {
   if (!S.people) return '';
   const last = new Map(), cnt = new Map(), since = Date.now() - 30 * 864e5;
   S.records.forEach(r => { if (!r.person_id) return; if (!last.has(r.person_id) || r.time > last.get(r.person_id)) last.set(r.person_id, r.time); if (new Date(r.time) >= since) cnt.set(r.person_id, (cnt.get(r.person_id) || 0) + 1); });
   const order = { admin: 0, yonetici: 1, mudur: 2, personel: 3 };
-  let h = `<div class="bolum-basligi"><h2>Kayıtlı personel (${S.people.length})</h2></div>`;
-  [...BUSINESSES, ...new Set(S.people.map(p => p.business).filter(b => !BUSINESSES.includes(b)))].forEach(b => {
-    const ps = S.people.filter(p => p.business === b).sort((x, y) => (order[x.role] ?? 9) - (order[y.role] ?? 9) || String(x.full_name).localeCompare(String(y.full_name), 'tr'));
+  const active = S.people.filter(p => !p.removed), removed = S.people.filter(p => p.removed);
+  let h = `<div class="bolum-basligi"><h2>Kayıtlı personel (${active.length})</h2></div>`;
+  [...BUSINESSES, ...new Set(active.map(p => p.business).filter(b => !BUSINESSES.includes(b)))].forEach(b => {
+    const ps = active.filter(p => p.business === b).sort((x, y) => (order[x.role] ?? 9) - (order[y.role] ?? 9) || String(x.full_name).localeCompare(String(y.full_name), 'tr'));
     if (!ps.length) return;
     h += `<h3 class="kisi-isletme ${bizClass(b)}">${esc(b || 'İşletme yok')} <span>${ps.length} kişi</span></h3><div class="kutu kisi-liste">`;
     h += ps.map(p => { const l = last.get(p.id), n = cnt.get(p.id) || 0;
       const info = [p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '', p.created_at ? 'Kayıt: ' + trDate(dayKey(new Date(p.created_at))) : '', p.created_at !== undefined ? (p.last_sign_in_at ? 'Son giriş: ' + fmt(p.last_sign_in_at) : 'Hiç giriş yapmadı') : ''].filter(Boolean).join(' · ');
-      return `<div class="kisi"><div><b>${esc(p.full_name || '(adsız)')}</b><small>${esc(roleName(p.role))}${l ? ` · son liste ${fmt(l)}` : ' · henüz liste göndermedi'}${n ? ` · 30 günde ${n}` : ''}</small>${info ? `<small class="kisi-bilgi">${info}</small>` : ''}${p.email && !p.email_confirmed_at ? '<small class="kisi-uyari">E-postasını doğrulamadı</small>' : ''}</div><div class="kisi-sag">${p.approved ? '<span class="etiket tamam">Aktif</span>' : `<button class="dugme yesil kucuk" data-a="staff-ok" data-id="${esc(p.id)}">Onayla</button>`}${canEditLogin(p) ? `<button class="dugme ikincil kucuk" data-a="staff-edit" data-id="${esc(p.id)}">Düzenle</button>` : ''}</div></div>`; }).join('');
+      return `<div class="kisi"><div><b>${esc(p.full_name || '(adsız)')}</b><small>${esc(roleName(p.role))}${l ? ` · son liste ${fmt(l)}` : ' · henüz liste göndermedi'}${n ? ` · 30 günde ${n}` : ''}</small>${info ? `<small class="kisi-bilgi">${info}</small>` : ''}${p.email && !p.email_confirmed_at ? '<small class="kisi-uyari">E-postasını doğrulamadı</small>' : ''}</div><div class="kisi-sag">${p.approved ? '<span class="etiket tamam">Aktif</span>' : `<button class="dugme yesil kucuk" data-a="staff-ok" data-id="${esc(p.id)}">Onayla</button>`}${canEditLogin(p) ? `<button class="dugme ikincil kucuk" data-a="staff-edit" data-id="${esc(p.id)}">Düzenle</button>` : ''}</div>${canRemove(p) ? `<button class="kapat-x" data-a="staff-remove" data-id="${esc(p.id)}" aria-label="Kullanıcıyı kaldır" title="Kullanıcıyı kaldır">✕</button>` : ''}</div>`; }).join('');
     h += '</div>';
   });
+  h += removedHtml(removed);
   return h;
 }
 function viewApprovals() {
@@ -1383,7 +1403,7 @@ function viewApprovals() {
   let h = `<div class="bolum-basligi"><h2>Onay bekleyen checklistler</h2></div>` + (pend.length ? pend.map(r => recordRow(r, true)).join('') : '<p class="bos">Onay bekleyen checklist yok.</p>');
   if (isAdmin()) {
     h += `<div class="bolum-basligi"><h2>Onay bekleyen personel</h2></div>`;
-    h += S.staff === null ? '<p class="bos">Personel listesi yüklenemedi.</p>' : S.staff.length ? S.staff.map(p => `<div class="is ${bizClass(p.business)}"><h3>${esc(p.full_name)}</h3><p class="soluk">${esc(p.business)}, ${esc(roleName(p.role))}</p><div class="dugmeler"><button class="dugme yesil" data-a="staff-ok" data-id="${esc(p.id)}">Hesabı onayla</button></div></div>`).join('') : '<p class="bos">Onay bekleyen personel yok.</p>';
+    h += S.staff === null ? '<p class="bos">Personel listesi yüklenemedi.</p>' : S.staff.length ? S.staff.map(p => `<div class="is ${bizClass(p.business)}"><h3>${esc(p.full_name)}</h3><p class="soluk">${esc(p.business)}, ${esc(roleName(p.role))}</p><div class="dugmeler"><button class="dugme yesil" data-a="staff-ok" data-id="${esc(p.id)}">Hesabı onayla</button>${canRemove(p) ? `<button class="dugme kirmizi" data-a="staff-remove" data-id="${esc(p.id)}">Reddet</button>` : ''}</div></div>`).join('') : '<p class="bos">Onay bekleyen personel yok.</p>';
     h += peopleHtml();
   }
   return h;
@@ -1479,7 +1499,7 @@ const ACTIONS = {
   start: d => startForm(d.k), ans: d => setAnswer(d.k, d.v), go: d => formGo(+d.n),
   'form-next': formNext, 'form-back': formBack, 'approve-section': approveSection, 'stock-none': stockNone, leave: leaveForm, submit: submitForm,
   'task-filter': d => { S.taskFilter = d.v; render(); }, 'task-biz': d => { S.taskBiz = d.v; render(); },
-  'task-done': d => completeTask(d.id), 'task-ok': d => reviewTask(d.id, true), 'task-bulk': bulkApprove, 'task-dismiss': d => dismissTask(d.id), 'task-dismiss-all': dismissAllApproved, 'task-show-dismissed': () => { S.showDismissed = !S.showDismissed; render(); }, 'staff-edit': d => editLogin(d.id), 'task-no': d => reviewTask(d.id, false),
+  'task-done': d => completeTask(d.id), 'task-ok': d => reviewTask(d.id, true), 'task-bulk': bulkApprove, 'task-dismiss': d => dismissTask(d.id), 'task-dismiss-all': dismissAllApproved, 'task-show-dismissed': () => { S.showDismissed = !S.showDismissed; render(); }, 'staff-edit': d => editLogin(d.id), 'staff-remove': d => setRemoved(d.id, true), 'staff-restore': d => setRemoved(d.id, false), 'staff-show-removed': () => { S.showRemoved = !S.showRemoved; render(); }, 'task-no': d => reviewTask(d.id, false),
   'rec-ok': d => reviewRecord(d.id, 'Onaylandı'), 'rec-no': d => openRedo(d.id), 'redo-send': sendRedo, 'redo-cancel': () => { S.redo = null; S.view = 'tabs'; render(); },
   'staff-ok': d => approveStaff(d.id), detail: d => { S.detailId = d.id; S.view = 'detail'; render(); window.scrollTo(0, 0); },
   back: () => { S.view = 'tabs'; render(); },

@@ -30,6 +30,7 @@ checklist doldurur, eksikler "eksik iş" olur, müdür onaylar; yönetici rapor 
 | `TOPLU_ONAY.sql` | `review_missing_task` yöneticiye açıldı + `approve_missing_tasks` toplu onay (uygulandı) |
 | `PERSONEL_BILGI.sql` | `admin_list_staff` RPC'si: yönetici personeli e-posta, kayıt tarihi ve son girişle görür (uygulandı) |
 | `SIFRE_EPOSTA.sql` | `admin_update_login` RPC'si: yönetici personelin e-postasını ve şifresini değiştirir; başka yöneticiyi değiştiremez (uygulandı) |
+| `PERSONEL_KALDIR.sql` | `profiles.removed` sütunu + `admin_set_removed` RPC'si: kullanıcıyı silmeden kaldırır / geri alır (uygulandı) |
 | `SON_SAAT.sql` | `checklist_templates.deadline` sütunu — **henüz uygulanmadı** (aşağıya bak) |
 
 E-posta bildirimi kapalı (26.11.2026): checklist gönderilince mail gitmez, `send-checklist-email` fonksiyonu çağrılmaz. Benim isteğimle kapattık; geri açma.
@@ -58,7 +59,7 @@ pdfmake 0.2.23 (PDF üretimi), pdfjs-dist 4.10.38 legacy (uygulama içi PDF gör
 
 - Proje: `sxgwvubmdbworuyknipa` (organizasyon "carlo bi hatıra"). Uygulama REST/RPC'ye doğrudan fetch ile bağlanır.
 - Tablolar:
-  - `profiles` (role: `personel` | `mudur` | `admin`; kodda `yonetici` de geçer; `approved`, `business`)
+  - `profiles` (role: `personel` | `mudur` | `admin`; kodda `yonetici` de geçer; `approved`, `business`, `removed`)
   - `checklist_records` (answers jsonb `"bölüm-madde"` anahtarlı, labels, stock, waste, status: `Onay bekliyor` | `Onaylandı` | `Düzeltme istendi`)
   - `checklist_missing_tasks` (status: `open` | `pending_approval` | `approved` | `rejected`; `(record_id,item_key)` benzersiz)
   - `checklist_templates` (düzenleme ekranından kaydedilen listeler)
@@ -67,6 +68,8 @@ pdfmake 0.2.23 (PDF üretimi), pdfjs-dist 4.10.38 legacy (uygulama içi PDF gör
   (yalnızca personel), `review_missing_task` (müdür ve yönetici), `approve_missing_tasks` (toplu onay; yalnızca `pending_approval` işler).
 - Eksik işler uygulamada gizlenir, **silinmez**: onaylananlar 48 saat sonra; onaylanmamış bir işte 2 gündür hareket yoksa (açılma/tamamlanma/geri gönderme) o da. Veritabanında ve raporlarda durur.
 - Onaylanan eksik işler ✕ / "Hepsini listeden kaldır" ile kaldırılabilir: yalnızca o telefonda gizlenir (`localStorage.kontrol_kaldirilan_isler`), veritabanına dokunulmaz.
+- Kullanıcılar **silinmez**. ✕ = kaldır: `removed = true`, `approved = false`, `auth.users.banned_until = 'infinity'` (giriş yapamaz); "Geri al" bunları geri çevirir. Gerçek silme checklist kayıtlarının yabancı anahtarı yüzünden de olmaz.
+- Aynı Supabase projesinde başka bir uygulamanın tabloları da var (`staff_profiles`, `submissions`, Paraşüt cron işi). Onlara dokunma.
 - RLS: personel yalnızca **kendi** kayıtlarını görür. Bu yüzden "gecikti" uyarıları ve raporlar yalnızca müdür/yönetici içindir.
 
 ### Önemli tuzak: şablon kopyaları

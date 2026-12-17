@@ -157,6 +157,9 @@ body.pdf-acik{overflow:hidden}
 .kisi b{display:block;font-size:15px}
 .kisi small{display:block;color:var(--soluk);font-size:12.5px;margin-top:2px}
 .kisi .dugme{width:auto;flex:none}
+.bos-pdf{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--cizgi);padding:10px 0;color:inherit;font:inherit;cursor:pointer}
+.bos-pdf b{display:block;font-size:15px;font-weight:600}
+.bos-pdf small{display:block;font-size:12px;color:var(--soluk)}
 .davet-link{font-size:14px;background:var(--zemin);border:1px solid var(--cizgi);border-radius:10px;padding:10px 12px;word-break:break-all;margin:0 0 4px;user-select:all;-webkit-user-select:all}
 .davet .dugmeler a.dugme{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .kapat-x{flex:none;width:32px;height:32px;min-height:0;padding:0;margin:-4px -6px 0 2px;border:0;border-radius:16px;background:transparent;color:var(--soluk);font-size:17px;line-height:1;cursor:pointer}
@@ -688,7 +691,7 @@ function viewLists() {
     });
   });
   if (isAdmin()) h += `<button class="dugme ikincil tam" data-a="editor" style="margin-top:8px">Checklistleri düzenle</button>`;
-  return h + inviteCard() + installCard();
+  return h + blankCard() + inviteCard() + installCard();
 }
 // Yeni personel için kayıt linki: açan kişi doğrudan "Yeni hesap" ekranına gelir
 const signupUrl = () => location.origin + location.pathname + '?kayit=1';
@@ -984,6 +987,61 @@ async function viewPdf(blob, name, title, fallbackText) {
     await deliverFile(blob, name, 'application/pdf', 'PDF hazır', fallbackText || 'PDF burada açılamadı; dosyayı kaydedip açabilirsin.');
   }
 }
+/* ---------- boş checklist PDF'i (elle doldurmak için) ---------- */
+const box = () => ({ canvas: [{ type: 'rect', x: 0, y: 1, w: 10, h: 10, lineWidth: 0.9, lineColor: '#374151' }], alignment: 'center' });
+const blankLine = w => ({ canvas: [{ type: 'line', x1: 0, y1: 10, x2: w, y2: 10, lineWidth: 0.6, lineColor: '#9ca3af' }] });
+function blankFieldText(item) {
+  // Ölçümlü maddeler: "Hazırlanış tarihi: ........  Mevcut: ........ adet"
+  const parts = (item.fields || []).filter(fd => fd.type !== 'select').map(fd => fd.label + (fd.optional ? ' (varsa)' : '') + ': ' + (fd.type === 'date' ? '....../....../......' : '..........') + (fd.unit ? ' ' + fd.unit : ''));
+  (item.fields || []).filter(fd => fd.type === 'select').forEach(fd => parts.push(fd.label + ': ' + (fd.options || []).join(' / ')));
+  if (item.repeat) parts.push('Her biri için ' + item.repeat.label + ': ' + Array.from({ length: 6 }, () => '....../......').join('   '));
+  return parts.join('     ');
+}
+function blankPdfDoc(def) {
+  const GREY = '#6b7280', LINE = '#d6dade';
+  const th = (t, al) => ({ text: t, bold: true, fontSize: 8, color: '#374151', alignment: al || 'left' });
+  const content = [
+    { text: def.business, color: GREY, fontSize: 10 },
+    { text: def.title, fontSize: 17, bold: true, margin: [0, 1, 0, 8] },
+    { columns: [{ text: 'Tarih: ....../....../..........', width: 'auto' }, { text: 'Saat: ..........', width: 'auto' }, { text: 'Dolduran: ........................................', width: '*' }], columnGap: 18, fontSize: 10, margin: [0, 0, 0, 4] },
+    { text: 'Her madde için Tamam ya da Eksik kutusunu işaretle. Eksiklerin nedenini Açıklama sütununa yaz.' + (def.deadline ? ' Son teslim saati: ' + hmText(def.deadline) + '.' : ''), fontSize: 8.5, color: GREY, margin: [0, 0, 0, 10] },
+  ];
+  def.sections.forEach((sec, i) => {
+    const body = [[{ text: (i + 1) + '. ' + sec.title, style: 'bolum', colSpan: 5, margin: [-4, 4, 0, 2] }, '', '', '', ''], [th('#'), th('Madde'), th('Tamam', 'center'), th('Eksik', 'center'), th('Açıklama')]];
+    sec.items.forEach((it, j) => {
+      const item = itemOf(it), extra = item.fields ? blankFieldText(item) : '';
+      body.push([{ text: String(j + 1), color: GREY }, { stack: [{ text: item.label }, ...(extra ? [{ text: extra, fontSize: 8, color: '#374151', margin: [0, 3, 0, 1], lineHeight: 1.5 }] : [])] }, box(), box(), '']);
+    });
+    content.push({ table: { headerRows: 2, keepWithHeaderRows: 1, dontBreakRows: true, widths: [14, '*', 32, 30, 120], body },
+      layout: { hLineWidth: (j, node) => (j <= 1 ? 0 : 0.5), vLineWidth: (j, node) => (j >= 2 && j < node.table.widths.length ? 0.4 : 0), vLineColor: () => LINE, hLineColor: () => LINE, fillColor: j => (j === 1 ? '#eef1f3' : null), paddingTop: () => 4, paddingBottom: () => 4 }, margin: [0, 0, 0, 8] });
+  });
+  if (def.stock) {
+    content.push({ text: 'Eksik stoklar (ürün, mevcut, eksik miktar)', style: 'bolum', margin: [0, 8, 0, 4] }, ...[1, 2, 3].map(() => ({ ...blankLine(520), margin: [0, 6, 0, 0] })));
+    content.push({ text: 'Zayi ürünler (ürün, miktar, neden)', style: 'bolum', margin: [0, 12, 0, 4] }, ...[1, 2, 3].map(() => ({ ...blankLine(520), margin: [0, 6, 0, 0] })));
+  }
+  content.push({ columns: [{ stack: [{ text: 'Dolduran imza', color: GREY, fontSize: 8.5 }, { ...blankLine(200), margin: [0, 14, 0, 0] }] }, { stack: [{ text: 'Kontrol eden / onaylayan imza', color: GREY, fontSize: 8.5 }, { ...blankLine(200), margin: [0, 14, 0, 0] }] }], columnGap: 40, margin: [0, 22, 0, 0], unbreakable: true });
+  return {
+    pageSize: 'A4', pageMargins: [36, 36, 36, 40], info: { title: def.title + ' (boş)' },
+    defaultStyle: { font: 'Roboto', fontSize: 9.5, lineHeight: 1.15 },
+    styles: { bolum: { fontSize: 11.5, bold: true, color: '#111827' } },
+    footer: (cur, total) => ({ columns: [{ text: def.business + ' · ' + def.title + ' · boş form' }, { text: 'Sayfa ' + cur + ' / ' + total, alignment: 'right' }], margin: [36, 14, 36, 0], fontSize: 8, color: GREY }),
+    content,
+  };
+}
+async function blankPdf(key) {
+  const def = S.defs.find(d => d.key === key); if (!def) return;
+  toast('PDF hazırlanıyor…');
+  let blob;
+  try { const pdfMake = await loadPdfLib(); blob = await new Promise((ok, fail) => { try { pdfMake.createPdf(blankPdfDoc(def)).getBlob(ok); } catch (e) { fail(e); } }); }
+  catch (e) { return toast('PDF oluşturulamadı: ' + e.message, true); }
+  await viewPdf(blob, 'Bos_' + fileSafe(def.business) + '_' + fileSafe(def.title) + '.pdf', def.title + ' (boş)', 'Boş checklist PDF olarak hazır.');
+}
+function blankCard() {
+  if (!S.defs.length) return '';
+  const order = BUSINESSES.slice().sort((a, b) => (a === S.user.business ? -1 : b === S.user.business ? 1 : 0));
+  return `<div class="kutu" style="margin-top:20px"><h3>Boş checklist (elle doldurmak için)</h3><p class="soluk" style="margin:4px 0 6px">Kâğıda yazdırıp elle doldurmak için boş formu aç; içinden kaydedip yazdırabilirsin.</p>${order.map(b => S.defs.filter(d => d.business === b).map(d => `<button class="bos-pdf" data-a="blank-pdf" data-k="${esc(d.key)}"><span><b>${esc(d.title)}</b><small>${esc(b)}</small></span><span class="etiket">PDF</span></button>`).join('')).join('')}</div>`;
+}
+
 async function makePdf(recs, title, name, text) {
   toast('PDF hazırlanıyor…');
   let blob;
@@ -1510,7 +1568,7 @@ const ACTIONS = {
   export: exportExcel, pdf: d => recordPdf(d.id), 'pdf-range': rangePdf, 'rep-pdf': reportPdf,
   'rep-kind': d => { S.rep.kind = d.v; S.rep.idx = 0; render(); }, 'rep-retry': () => { S.rep.err = ''; render(); },
   'rep-prev': () => { S.rep.idx++; render(); }, 'rep-next': () => { S.rep.idx = Math.max(0, S.rep.idx - 1); render(); },
-  'invite-share': shareInvite, 'invite-copy': copyInvite, 'hide-install': () => { try { localStorage.setItem('kontrol_anaekran', '1'); } catch (e) { /* yok say */ } render(); }, copy: d => copyReport(d.id), 'toggle-old': () => { S.showOld = !S.showOld; render(); },
+  'invite-share': shareInvite, 'blank-pdf': d => blankPdf(d.k), 'invite-copy': copyInvite, 'hide-install': () => { try { localStorage.setItem('kontrol_anaekran', '1'); } catch (e) { /* yok say */ } render(); }, copy: d => copyReport(d.id), 'toggle-old': () => { S.showOld = !S.showOld; render(); },
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;

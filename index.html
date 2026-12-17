@@ -157,6 +157,12 @@ body.pdf-acik{overflow:hidden}
 .kisi b{display:block;font-size:15px}
 .kisi small{display:block;color:var(--soluk);font-size:12.5px;margin-top:2px}
 .kisi .dugme{width:auto;flex:none}
+.pdf-giris{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--yuzey);border:1px solid var(--cizgi);border-radius:14px;padding:12px 14px;margin:0 0 14px;color:inherit;font:inherit;cursor:pointer}
+.pdf-giris .pdf-ikon{flex:none;width:42px;height:42px;border-radius:10px;background:#c62828;color:#fff;font-weight:800;font-size:12px;display:grid;place-items:center;letter-spacing:.5px}
+.pdf-giris span:nth-child(2){flex:1}
+.pdf-giris b{display:block;font-size:16px}
+.pdf-giris small{display:block;font-size:13px;color:var(--soluk);margin-top:2px}
+.pdf-giris .ok{font-size:26px;color:var(--soluk);line-height:1}
 .bos-pdf{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--cizgi);padding:10px 0;color:inherit;font:inherit;cursor:pointer}
 .bos-pdf b{display:block;font-size:15px;font-weight:600}
 .bos-pdf small{display:block;font-size:12px;color:var(--soluk)}
@@ -674,7 +680,7 @@ function viewAuth() {
 
 function viewLists() {
   const order = BUSINESSES.slice().sort((a, b) => (a === S.user.business ? -1 : b === S.user.business ? 1 : 0));
-  let h = '';
+  let h = `<button class="pdf-giris" data-a="pdfs-open"><span class="pdf-ikon">PDF</span><span><b>Checklist PDF'leri</b><small>Elle doldurmak için boş formları aç, kaydet, yazdır</small></span><span class="ok">›</span></button>`;
   if (canReview()) {
     const today = S.records.filter(r => isToday(r.time)).length, open = visibleTasks().filter(t => t.status !== 'approved').length;
     const late = lateDefs();
@@ -691,7 +697,7 @@ function viewLists() {
     });
   });
   if (isAdmin()) h += `<button class="dugme ikincil tam" data-a="editor" style="margin-top:8px">Checklistleri düzenle</button>`;
-  return h + blankCard() + inviteCard() + installCard();
+  return h + inviteCard() + installCard();
 }
 // Yeni personel için kayıt linki: açan kişi doğrudan "Yeni hesap" ekranına gelir
 const signupUrl = () => location.origin + location.pathname + '?kayit=1';
@@ -1035,6 +1041,16 @@ async function blankPdf(key) {
   try { const pdfMake = await loadPdfLib(); blob = await new Promise((ok, fail) => { try { pdfMake.createPdf(blankPdfDoc(def)).getBlob(ok); } catch (e) { fail(e); } }); }
   catch (e) { return toast('PDF oluşturulamadı: ' + e.message, true); }
   await viewPdf(blob, 'Bos_' + fileSafe(def.business) + '_' + fileSafe(def.title) + '.pdf', def.title + ' (boş)', 'Boş checklist PDF olarak hazır.');
+}
+function viewPdfs() {
+  const order = BUSINESSES.slice().sort((a, b) => (a === S.user.business ? -1 : b === S.user.business ? 1 : 0));
+  let h = `<button class="dugme ikincil kucuk" data-a="pdfs-close">‹ Listeler</button><h1 style="margin-top:12px">Checklist PDF'leri</h1><p class="soluk" style="margin:4px 0 12px">Bir listeye dokun, boş form açılsın. Açılan ekrandaki <b>Kaydet</b> ile telefona kaydedip yazdırabilir ya da paylaşabilirsin.</p>`;
+  order.forEach(b => {
+    const ds = S.defs.filter(d => d.business === b); if (!ds.length) return;
+    h += `<div class="bolum-basligi ${bizClass(b)}"><span class="nokta"></span><h2>${esc(b)}</h2></div>`;
+    h += ds.map(d => `<button class="satir ${bizClass(b)}" data-a="blank-pdf" data-k="${esc(d.key)}"><span class="ad"><b>${esc(d.title)}</b><span>${itemCount(d)} madde, ${d.sections.length} bölüm · boş form</span></span><span class="etiket">PDF</span></button>`).join('');
+  });
+  return h;
 }
 function blankCard() {
   if (!S.defs.length) return '';
@@ -1545,7 +1561,7 @@ function render() {
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'lists';
   if ((S.view === 'editor' || S.view === 'editor-list') && !isAdmin()) S.view = 'tabs';
   if (S.view === 'editor' && !S.edit) S.view = 'editor-list';
-  const body = S.view === 'redo' ? viewRedo() : S.view === 'detail' ? viewDetail() : S.view === 'editor-list' ? viewEditorList() : S.view === 'editor' ? viewEditor() : { lists: viewLists, tasks: viewTasks, approvals: viewApprovals, records: viewRecords, report: viewReport }[S.tab]();
+  const body = S.view === 'pdfs' ? viewPdfs() : S.view === 'redo' ? viewRedo() : S.view === 'detail' ? viewDetail() : S.view === 'editor-list' ? viewEditorList() : S.view === 'editor' ? viewEditor() : { lists: viewLists, tasks: viewTasks, approvals: viewApprovals, records: viewRecords, report: viewReport }[S.tab]();
   app.innerHTML = `<div class="ust">${S.user.business === 'Bi Hatıra' ? LOGO_IMG : ''}<div class="kim"><b>${esc(S.user.name)}</b><span>${esc(S.user.business)}, ${esc(roleName(S.user.role))}</span></div><button data-a="refresh">Yenile</button><button data-a="logout">Çıkış</button></div><main>${body}</main><nav class="sekmeler">${tabs.map(([k, v, n]) => `<button class="${S.tab === k ? 'acik' : ''}" data-a="tab" data-t="${k}">${v}${n ? `<span class="rozet">${n}</span>` : ''}</button>`).join('')}</nav>`;
 }
 
@@ -1568,7 +1584,7 @@ const ACTIONS = {
   export: exportExcel, pdf: d => recordPdf(d.id), 'pdf-range': rangePdf, 'rep-pdf': reportPdf,
   'rep-kind': d => { S.rep.kind = d.v; S.rep.idx = 0; render(); }, 'rep-retry': () => { S.rep.err = ''; render(); },
   'rep-prev': () => { S.rep.idx++; render(); }, 'rep-next': () => { S.rep.idx = Math.max(0, S.rep.idx - 1); render(); },
-  'invite-share': shareInvite, 'blank-pdf': d => blankPdf(d.k), 'invite-copy': copyInvite, 'hide-install': () => { try { localStorage.setItem('kontrol_anaekran', '1'); } catch (e) { /* yok say */ } render(); }, copy: d => copyReport(d.id), 'toggle-old': () => { S.showOld = !S.showOld; render(); },
+  'invite-share': shareInvite, 'blank-pdf': d => blankPdf(d.k), 'pdfs-open': () => { S.view = 'pdfs'; render(); window.scrollTo(0, 0); }, 'pdfs-close': () => { S.view = 'tabs'; render(); window.scrollTo(0, 0); }, 'invite-copy': copyInvite, 'hide-install': () => { try { localStorage.setItem('kontrol_anaekran', '1'); } catch (e) { /* yok say */ } render(); }, copy: d => copyReport(d.id), 'toggle-old': () => { S.showOld = !S.showOld; render(); },
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
